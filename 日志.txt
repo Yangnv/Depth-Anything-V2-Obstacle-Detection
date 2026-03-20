@@ -1,0 +1,40 @@
+(DA-v2) C:\Users\21695\Desktop\Depth-Anything-V2>python obstacle_detection.py --source 0 --yolo-size s --track --show-fps
+[INFO] 使用设备：cuda
+xFormers not available
+xFormers not available
+[INFO] Depth Anything V2 (vitb, indoor) 已加载：C:\Users\21695\Desktop\Depth-Anything-V2\checkpoints/depth_anything_v2_metric_hypersim_vitb.pth
+[INFO] YOLOv8-s 已加载：yolov8s.pt  (conf≥0.35)
+[INFO] 按 q 退出实时预览
+requirements: Ultralytics requirement ['lap>=0.5.12'] not found, attempting AutoUpdate...
+WARNING Retry 1/2 failed: Command 'uv pip install --no-cache-dir --python "D:\anaconda3\envs\DA-v2\python.exe" "lap>=0.5.12"  --index-strategy=unsafe-best-match --break-system-packages' returned non-zero exit status 1.
+WARNING Retry 2/2 failed: Command 'uv pip install --no-cache-dir --python "D:\anaconda3\envs\DA-v2\python.exe" "lap>=0.5.12"  --index-strategy=unsafe-best-match --break-system-packages' returned non-zero exit status 1.
+WARNING requirements:  Command 'uv pip install --no-cache-dir --python "D:\anaconda3\envs\DA-v2\python.exe" "lap>=0.5.12"  --index-strategy=unsafe-best-match --break-system-packages' returned non-zero exit status 1.
+
+
+Traceback (most recent call last):
+  File "D:\anaconda3\envs\DA-v2\lib\site-packages\ultralytics\trackers\utils\matching.py", line 10, in <module>
+    import lap  # for linear_assignment
+ModuleNotFoundError: No module named 'lap'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Users\21695\Desktop\Depth-Anything-V2\obstacle_detection.py", line 546, in <module>
+    main()
+  File "C:\Users\21695\Desktop\Depth-Anything-V2\obstacle_detection.py", line 534, in main
+    process_video_or_camera(source, depth_model, yolo_model,
+  File "C:\Users\21695\Desktop\Depth-Anything-V2\obstacle_detection.py", line 432, in process_video_or_camera
+    annotated, depth_vis, _ = fuse_and_annotate(
+  File "C:\Users\21695\Desktop\Depth-Anything-V2\obstacle_detection.py", line 256, in fuse_and_annotate
+    results = yolo_model.track(frame_rgb, persist=True, verbose=False)[0]
+  File "D:\anaconda3\envs\DA-v2\lib\site-packages\ultralytics\engine\model.py", line 573, in track
+    from ultralytics.trackers import register_tracker
+  File "D:\anaconda3\envs\DA-v2\lib\site-packages\ultralytics\trackers\__init__.py", line 3, in <module>
+    from .bot_sort import BOTSORT
+  File "D:\anaconda3\envs\DA-v2\lib\site-packages\ultralytics\trackers\bot_sort.py", line 15, in <module>
+    from .byte_tracker import BYTETracker, STrack
+  File "D:\anaconda3\envs\DA-v2\lib\site-packages\ultralytics\trackers\byte_tracker.py", line 12, in <module>
+    from .utils import matching
+  File "D:\anaconda3\envs\DA-v2\lib\site-packages\ultralytics\trackers\utils\matching.py", line 17, in <module>
+    import lap
+ModuleNotFoundError: No module named 'lap'
