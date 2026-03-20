@@ -134,14 +134,52 @@ def load_yolo_model(yolo_path: str, conf: float, model_size: str = "n"):
 # 核心推理
 # ─────────────────────────────────────────────────────────────────────────────
 
-def infer_depth(depth_model, frame_rgb: np.ndarray, input_size: int) -> np.ndarray:
+def infer_depth(depth_model, frame_rgb: np.ndarray, input_size: int,
+                scale_factor: float = 1.0) -> np.ndarray:
     """
     输入：RGB uint8 HxWx3
     输出：depth_map，float32 HxW，单位米
+    scale_factor: 深度尺度校准系数（预测距离 × scale_factor = 实际距离）
     """
-    # infer_image 内部会自动 resize / normalize / 后处理
-    depth = depth_model.infer_image(frame_rgb, input_size)  # HxW numpy float32
+    depth = depth_model.infer_image(frame_rgb, input_size)
+    if scale_factor != 1.0:
+        depth = depth * scale_factor
     return depth
+
+
+def calibrate_depth(depth_map: np.ndarray, measured_distance: float,
+                    bbox: tuple = None) -> float:
+    """
+    校准深度尺度
+
+    Args:
+        depth_map: 深度图（米）
+        measured_distance: 实际测量的距离（米）
+        bbox: 可选，指定区域 (x1,y1,x2,y2)，否则使用中心区域
+
+    Returns:
+        scale_factor: 校准系数
+    """
+    h, w = depth_map.shape
+
+    if bbox is not None:
+        x1, y1, x2, y2 = bbox
+        roi = depth_map[y1:y2, x1:x2]
+    else:
+        cx, cy = w // 2, h // 2
+        r = min(w, h) // 8
+        x1, y1 = max(0, cx - r), max(0, cy - r)
+        x2, y2 = min(w, cx + r), min(h, cy + r)
+        roi = depth_map[y1:y2, x1:x2]
+
+    predicted = float(np.median(roi))
+    if predicted <= 0:
+        print("[WARN] 校准失败：预测距离无效，使用 scale=1.0")
+        return 1.0
+
+    scale = measured_distance / predicted
+    print(f"[CALIB] 预测距离={predicted:.2f}m, 实际距离={measured_distance:.2f}m, 校准系数={scale:.3f}")
+    return scale
 
 
 def classify_risk(distance: float):
@@ -352,7 +390,7 @@ VIDEO_EXTS = {".mp4", ".avi", ".mov", ".mkv"}
 
 def process_image(path: str, depth_model, yolo_model,
                   input_size: int, show_depth: bool,
-                  save_dir: str | None):
+                  save_dir: str | None, scale_factor: float = 1.0):
     frame_bgr = cv2.imread(path)
     if frame_bgr is None:
         print(f"[WARN] 无法读取图片：{path}")
@@ -360,7 +398,7 @@ def process_image(path: str, depth_model, yolo_model,
 
     frame_rgb  = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
     t0         = time.time()
-    depth_map  = infer_depth(depth_model, frame_rgb, input_size)
+    depth_map  = infer_depth(depth_model, frame_rgb, input_size, scale_factor)
     annotated, depth_vis, dets = fuse_and_annotate(
         frame_bgr, depth_map, yolo_model, show_depth, enable_track=False)
     elapsed = (time.time() - t0) * 1000
@@ -386,6 +424,8 @@ def process_image(path: str, depth_model, yolo_model,
         cv2.imwrite(out_path, display)
         print(f"  已保存：{out_path}")
     else:
+        cv2.namedWindow("Obstacle Detection", cv2.WINDOW_NORMAL)
+        cv2.resizeWindow("Obstacle Detection", 1280, 480)
         cv2.imshow("Obstacle Detection", display)
         print("  按任意键继续…")
         cv2.waitKey(0)
@@ -396,8 +436,18 @@ def process_video_or_camera(source, depth_model, yolo_model,
                              input_size: int, show_depth: bool,
                              save_dir: str | None,
                              enable_track: bool = False,
-                             show_fps: bool = True):
-    cap = cv2.VideoCapture(int(source) if str(source).isdigit() else source)
+                             show_fps: bool = True,
+                             skip_frames: int = 5,
+                             scale_factor: float = 1.0):
+    is_url = str(source).startswith("http://") or str(source).startswith("https://")
+
+    if is_url:
+        cap = cv2.VideoCapture(source, cv2.CAP_FFMPEG)
+        if not cap.isOpened():
+            cap = cv2.VideoCapture(source)
+    else:
+        cap = cv2.VideoCapture(int(source) if str(source).isdigit() else source)
+
     if not cap.isOpened():
         sys.exit(f"[ERROR] 无法打开视频源：{source}")
 
@@ -411,37 +461,44 @@ def process_video_or_camera(source, depth_model, yolo_model,
         name     = Path(str(source)).stem if not str(source).isdigit() else "camera"
         out_path = os.path.join(save_dir, f"det_{name}.mp4")
         fourcc   = cv2.VideoWriter_fourcc(*"mp4v")
-        # 输出宽度为左右拼接（若显示深度图）
         out_w = w * 2 + 4 if show_depth else w
         writer = cv2.VideoWriter(out_path, fourcc, fps_src, (out_w, h))
         print(f"[INFO] 视频将保存至：{out_path}")
 
+    cv2.namedWindow("Obstacle Detection", cv2.WINDOW_NORMAL)
+    cv2.resizeWindow("Obstacle Detection", 1280, 480)
+
     frame_count = 0
     fps_display = 0.0
     t_fps       = time.time()
+    depth_map   = None
 
-    print("[INFO] 按 q 退出实时预览")
+    print(f"[INFO] 按 q 退出实时预览（跳帧={skip_frames}）")
 
     while True:
         ret, frame_bgr = cap.read()
         if not ret:
             break
 
-        frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
-        depth_map = infer_depth(depth_model, frame_rgb, input_size)
+        # frame_bgr = cv2.rotate(frame_bgr, cv2.ROTATE_90_CLOCKWISE)
+
+        frame_count += 1
+
+        if frame_count % skip_frames == 1:
+            frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
+            depth_map = infer_depth(depth_model, frame_rgb, input_size, scale_factor)
+
         annotated, depth_vis, _ = fuse_and_annotate(
             frame_bgr, depth_map, yolo_model, show_depth, enable_track)
 
-        # FPS 计算（每 10 帧更新一次）
-        frame_count += 1
         if frame_count % 10 == 0:
             fps_display = 10 / (time.time() - t_fps)
             t_fps = time.time()
 
         if show_fps:
             cv2.putText(annotated, f"FPS: {fps_display:.1f}",
-                        (10, 28), cv2.FONT_HERSHEY_SIMPLEX,
-                        0.8, (255, 255, 0), 2)
+                        (20, 55), cv2.FONT_HERSHEY_SIMPLEX,
+                        0.5, (255, 255, 0), 2)
 
         display = (make_composite(annotated, depth_vis)
                    if show_depth and depth_vis is not None
@@ -487,6 +544,12 @@ def parse_args():
                         help="启用目标跟踪（为每个目标分配固定 ID）")
     parser.add_argument("--show-fps",  action="store_true",
                         help="在画面上显示实时 FPS")
+    parser.add_argument("--skip-frames", type=int, default=5,
+                        help="跳帧数，每隔 N 帧做一次深度估计（默认 5）")
+    parser.add_argument("--calibrate", type=float, default=None,
+                        help="深度尺度校准：输入已知距离（米），自动计算校准系数")
+    parser.add_argument("--calibrate-bbox", type=str, default=None,
+                        help="校准区域：x1,y1,x2,y2（可选，默认使用中心区域）")
     parser.add_argument("--save",     action="store_true",
                         help="将结果保存到 output/ 目录")
     parser.add_argument("--no-depth",  action="store_true",
@@ -508,9 +571,33 @@ def main():
     source = args.source
     src_path = Path(source)
 
-    # ── 判断输入类型 ──────────────────────────────────────────────────────────
+    scale_factor = 1.0
+
+    if args.calibrate is not None:
+        if src_path.is_file() and src_path.suffix.lower() in VIDEO_EXTS:
+            cap = cv2.VideoCapture(source)
+        elif source.isdigit():
+            cap = cv2.VideoCapture(int(source))
+        elif source.startswith("http://") or source.startswith("https://"):
+            cap = cv2.VideoCapture(source)
+        else:
+            sys.exit("[ERROR] 校准功能仅支持视频/摄像头/网络流")
+
+        ret, frame = cap.read()
+        cap.release()
+        if not ret:
+            sys.exit("[ERROR] 无法读取校准帧")
+        frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+        calib_depth = infer_depth(depth_model, frame_rgb, args.size)
+
+        bbox = None
+        if args.calibrate_bbox:
+            bbox = tuple(map(int, args.calibrate_bbox.split(",")))
+
+        scale_factor = calibrate_depth(calib_depth, args.calibrate, bbox)
+        print(f"[INFO] 校准完成，使用 scale_factor={scale_factor:.3f}")
+
     if src_path.is_dir():
-        # 目录：批量处理所有图片
         imgs = [p for p in src_path.iterdir()
                 if p.suffix.lower() in IMG_EXTS]
         if not imgs:
@@ -518,27 +605,32 @@ def main():
         print(f"[INFO] 共找到 {len(imgs)} 张图片，开始处理…")
         for p in sorted(imgs):
             process_image(str(p), depth_model, yolo_model,
-                          args.size, show_depth, save_dir)
+                          args.size, show_depth, save_dir, scale_factor)
 
     elif src_path.is_file() and src_path.suffix.lower() in IMG_EXTS:
-        # 单张图片
         process_image(source, depth_model, yolo_model,
-                      args.size, show_depth, save_dir)
+                      args.size, show_depth, save_dir, scale_factor)
 
     elif src_path.is_file() and src_path.suffix.lower() in VIDEO_EXTS:
         process_video_or_camera(source, depth_model, yolo_model,
                                  args.size, show_depth, save_dir,
-                                 args.track, args.show_fps)
+                                 args.track, args.show_fps, args.skip_frames, scale_factor)
 
     elif source.isdigit():
         process_video_or_camera(source, depth_model, yolo_model,
                                  args.size, show_depth, save_dir,
-                                 args.track, args.show_fps)
+                                 args.track, args.show_fps, args.skip_frames, scale_factor)
+
+    elif source.startswith("http://") or source.startswith("https://"):
+        print(f"[INFO] 检测到网络流：{source}")
+        process_video_or_camera(source, depth_model, yolo_model,
+                                 args.size, show_depth, save_dir,
+                                 args.track, args.show_fps, args.skip_frames, scale_factor)
 
     else:
         sys.exit(
             f"[ERROR] 无法识别输入源：{source}\n"
-            "支持：图片路径 / 图片目录 / 视频路径 / 摄像头编号"
+            "支持：图片路径 / 图片目录 / 视频路径 / 摄像头编号 / 网络流URL"
         )
 
 

@@ -130,6 +130,28 @@ python obstacle_detection.py --source 0
 python obstacle_detection.py --source 0 --yolo-size s --track --show-fps
 ```
 
+### 手机摄像头实时推理
+
+手机安装 **IP Webcam** 应用，通过 WiFi 网络传输视频流到电脑：
+
+**手机端**：
+1. 安装 IP Webcam 应用
+2. 启动服务器，记录显示的 IP 地址（如 `http://192.168.1.100:8080`）
+
+**电脑端**：
+```bash
+# 基础模式
+python obstacle_detection.py --source http://192.168.1.100:8080/video --yolo-size n --skip-frames 5 --track --show-fps
+
+# 推荐配置（平衡速度与精度）
+python obstacle_detection.py --source http://192.168.1.100:8080/video --weights checkpoints/depth_anything_v2_metric_vkitti_vitb.pth --yolo-size n --size 384 --skip-frames 5 --track --show-fps
+
+# 深度校准（画面中心对准已知距离的物体）
+python obstacle_detection.py --source http://192.168.1.100:8080/video --weights checkpoints/depth_anything_v2_metric_vkitti_vitb.pth --yolo-size n --size 384 --skip-frames 5 --track --show-fps --calibrate 2.0
+```
+
+**IP Webcam 设置建议**：分辨率 640x480，帧率 20fps，编码 H264
+
 ### 视频处理
 
 ```bash
@@ -176,7 +198,7 @@ python evaluate_nyu.py --data D:\datasets\nyu_depth_v2_labeled.mat --weights che
 
 | 文件 | 说明 |
 |------|------|
-| `obstacle_detection.py` | 命令行版障碍物检测（支持图片/视频/摄像头、目标跟踪、多 Encoder/YOLO 尺寸） |
+| `obstacle_detection.py` | 命令行版障碍物检测（支持图片/视频/摄像头/网络流、跳帧、深度校准、目标跟踪） |
 | `obstacle_demo.py` | Gradio 交互 Demo |
 | `evaluate_nyu.py` | NYUv2 定量评测脚本 |
 | `bev_utils.py` | BEV 鸟瞰图生成工具（坐标转换、3D 框绘制） |
