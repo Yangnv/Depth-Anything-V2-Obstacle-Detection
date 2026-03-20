@@ -1,201 +1,308 @@
-<div align="center">
-<h1>Depth Anything V2</h1>
+# 单目视觉障碍物智能预警系统
 
-[**Lihe Yang**](https://liheyoung.github.io/)<sup>1</sup> · [**Bingyi Kang**](https://bingykang.github.io/)<sup>2&dagger;</sup> · [**Zilong Huang**](http://speedinghzl.github.io/)<sup>2</sup>
-<br>
-[**Zhen Zhao**](http://zhaozhen.me/) · [**Xiaogang Xu**](https://xiaogang00.github.io/) · [**Jiashi Feng**](https://sites.google.com/site/jshfeng/)<sup>2</sup> · [**Hengshuang Zhao**](https://hszhao.github.io/)<sup>1*</sup>
+基于 **Depth Anything V2** (NeurIPS 2024) + **YOLOv8** 的单目视觉障碍物感知系统，支持室内/室外场景的实时深度估计与障碍物检测。
 
-<sup>1</sup>HKU&emsp;&emsp;&emsp;<sup>2</sup>TikTok
-<br>
-&dagger;project lead&emsp;*corresponding author
+---
 
-<a href="https://arxiv.org/abs/2406.09414"><img src='https://img.shields.io/badge/arXiv-Depth Anything V2-red' alt='Paper PDF'></a>
-<a href='https://depth-anything-v2.github.io'><img src='https://img.shields.io/badge/Project_Page-Depth Anything V2-green' alt='Project Page'></a>
-<a href='https://huggingface.co/spaces/depth-anything/Depth-Anything-V2'><img src='https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-Demo-blue'></a>
-<a href='https://huggingface.co/datasets/depth-anything/DA-2K'><img src='https://img.shields.io/badge/Benchmark-DA--2K-yellow' alt='Benchmark'></a>
-</div>
+## 核心功能
 
-This work presents Depth Anything V2. It significantly outperforms [V1](https://github.com/LiheYoung/Depth-Anything) in fine-grained details and robustness. Compared with SD-based models, it enjoys faster inference speed, fewer parameters, and higher depth accuracy.
+| 功能 | 说明 |
+|------|------|
+| **单目深度估计** | 仅需单张图片即可输出稠密深度图（单位：米） |
+| **障碍物检测** | YOLOv8 实时目标检测（支持 80+ 类别） |
+| **风险分级** | 🔴 危险(<1m) / 🟡 注意(1~2.5m) / 🟢 安全(>2.5m) |
+| **场景切换** | 室内(Hypersim) / 室外(VKITTI) 权重自动切换 |
+| **交互 Demo** | Gradio Web 界面，支持图片/视频上传 |
+| **多 Encoder** | 支持 vits / vitb / vitl 切换 |
+| **目标跟踪** | 视频/摄像头中维持目标 ID |
+| **YOLO 多尺寸** | 支持 nano / small / medium / large / xlarge |
+| **BEV 鸟瞰图** | 深度图转鸟瞰视图，3D 目标可视化 |
 
-![teaser](assets/teaser.png)
+---
 
+## 系统架构
 
-## News
-- **2025-01-22:** [Video Depth Anything](https://videodepthanything.github.io) has been released. It generates consistent depth maps for super-long videos (e.g., over 5 minutes).
-- **2024-12-22:** [Prompt Depth Anything](https://promptda.github.io/) has been released. It supports 4K resolution metric depth estimation when low-res LiDAR is used to prompt the DA models.
-- **2024-07-06:** Depth Anything V2 is supported in [Transformers](https://github.com/huggingface/transformers/). See the [instructions](https://huggingface.co/docs/transformers/main/en/model_doc/depth_anything_v2) for convenient usage.
-- **2024-06-25:** Depth Anything is integrated into [Apple Core ML Models](https://developer.apple.com/machine-learning/models/). See the instructions ([V1](https://huggingface.co/apple/coreml-depth-anything-small), [V2](https://huggingface.co/apple/coreml-depth-anything-v2-small)) for usage.
-- **2024-06-22:** We release [smaller metric depth models](https://github.com/DepthAnything/Depth-Anything-V2/tree/main/metric_depth#pre-trained-models) based on Depth-Anything-V2-Small and Base.
-- **2024-06-20:** Our repository and project page are flagged by GitHub and removed from the public for 6 days. Sorry for the inconvenience.
-- **2024-06-14:** Paper, project page, code, models, demo, and benchmark are all released.
+```
+摄像头/视频输入
+       │
+       ▼
+ ┌─────────────┐     ┌──────────────────┐
+ │  YOLOv8     │     │ Depth Anything V2 │
+ │ 目标检测     │     │  单目深度估计      │
+ │ (类别+bbox) │     │  (H×W 深度图)     │
+ └──────┬──────┘     └────────┬─────────┘
+        │                     │
+        └──────────┬──────────┘
+                   ▼
+          深度-检测融合模块
+       (bbox中心点深度 → 距离估计)
+                   │
+                   ▼
+          风险分级预警模块
+       (近/中/远 三级 + 视觉标注)
+```
 
+---
 
-## Pre-trained Models
+## 技术栈
 
-We provide **four models** of varying scales for robust relative depth estimation:
+| 组件 | 版本 | 用途 |
+|------|------|------|
+| Depth Anything V2 | NeurIPS 2024 | 单目深度估计骨干网络 |
+| YOLOv8 | ultralytics 最新版 | 目标检测 |
+| PyTorch | 2.5.1+cu121 | 深度学习框架 |
+| OpenCV | - | 图像处理与可视化 |
+| Gradio | 4.29.0 | 交互式 Demo |
+| NYUv2 | HDF5 | 室内评测数据集 |
 
-| Model | Params | Checkpoint |
-|:-|-:|:-:|
-| Depth-Anything-V2-Small | 24.8M | [Download](https://huggingface.co/depth-anything/Depth-Anything-V2-Small/resolve/main/depth_anything_v2_vits.pth?download=true) |
-| Depth-Anything-V2-Base | 97.5M | [Download](https://huggingface.co/depth-anything/Depth-Anything-V2-Base/resolve/main/depth_anything_v2_vitb.pth?download=true) |
-| Depth-Anything-V2-Large | 335.3M | [Download](https://huggingface.co/depth-anything/Depth-Anything-V2-Large/resolve/main/depth_anything_v2_vitl.pth?download=true) |
-| Depth-Anything-V2-Giant | 1.3B | Coming soon |
+---
 
+## 快速开始
 
-## Usage
-
-### Prepraration
+### 环境安装
 
 ```bash
-git clone https://github.com/DepthAnything/Depth-Anything-V2
-cd Depth-Anything-V2
+conda create -n DA-V2 python=3.10
+conda activate DA-V2
 pip install -r requirements.txt
 ```
 
-Download the checkpoints listed [here](#pre-trained-models) and put them under the `checkpoints` directory.
+### 模型权重
 
-### Use our models
-```python
-import cv2
-import torch
+| 权重文件 | 用途 | 路径 |
+|---------|------|------|
+| `depth_anything_v2_metric_hypersim_vitb.pth` | 室内深度估计 (ViT-B) | `checkpoints/` |
+| `depth_anything_v2_metric_hypersim_vitl.pth` | 室内深度估计 (ViT-L) | `checkpoints/` |
+| `depth_anything_v2_metric_vkitti_vitb.pth` | 室外深度估计 (ViT-B) | `checkpoints/` |
+| `yolov8n.pt` | 目标检测 | 项目根目录 |
 
-from depth_anything_v2.dpt import DepthAnythingV2
+#### 权重下载方式
 
-DEVICE = 'cuda' if torch.cuda.is_available() else 'mps' if torch.backends.mps.is_available() else 'cpu'
-
-model_configs = {
-    'vits': {'encoder': 'vits', 'features': 64, 'out_channels': [48, 96, 192, 384]},
-    'vitb': {'encoder': 'vitb', 'features': 128, 'out_channels': [96, 192, 384, 768]},
-    'vitl': {'encoder': 'vitl', 'features': 256, 'out_channels': [256, 512, 1024, 1024]},
-    'vitg': {'encoder': 'vitg', 'features': 384, 'out_channels': [1536, 1536, 1536, 1536]}
-}
-
-encoder = 'vitl' # or 'vits', 'vitb', 'vitg'
-
-model = DepthAnythingV2(**model_configs[encoder])
-model.load_state_dict(torch.load(f'checkpoints/depth_anything_v2_{encoder}.pth', map_location='cpu'))
-model = model.to(DEVICE).eval()
-
-raw_img = cv2.imread('your/image/path')
-depth = model.infer_image(raw_img) # HxW raw depth map in numpy
-```
-
-If you do not want to clone this repository, you can also load our models through [Transformers](https://github.com/huggingface/transformers/). Below is a simple code snippet. Please refer to the [official page](https://huggingface.co/docs/transformers/main/en/model_doc/depth_anything_v2) for more details.
-
-- Note 1: Make sure you can connect to Hugging Face and have installed the latest Transformers.
-- Note 2: Due to the [upsampling difference](https://github.com/huggingface/transformers/pull/31522#issuecomment-2184123463) between OpenCV (we used) and Pillow (HF used), predictions may differ slightly. So you are more recommended to use our models through the way introduced above.
-```python
-from transformers import pipeline
-from PIL import Image
-
-pipe = pipeline(task="depth-estimation", model="depth-anything/Depth-Anything-V2-Small-hf")
-image = Image.open('your/image/path')
-depth = pipe(image)["depth"]
-```
-
-### Running script on *images*
 
 ```bash
-python run.py \
-  --encoder <vits | vitb | vitl | vitg> \
-  --img-path <path> --outdir <outdir> \
-  [--input-size <size>] [--pred-only] [--grayscale]
-```
-Options:
-- `--img-path`: You can either 1) point it to an image directory storing all interested images, 2) point it to a single image, or 3) point it to a text file storing all image paths.
-- `--input-size` (optional): By default, we use input size `518` for model inference. ***You can increase the size for even more fine-grained results.***
-- `--pred-only` (optional): Only save the predicted depth map, without raw image.
-- `--grayscale` (optional): Save the grayscale depth map, without applying color palette.
+# 室内 ViT-B
+wget https://huggingface.co/spaces/LiheYoung/Depth-Anything-V2/resolve/main/checkpoints/depth_anything_v2_metric_hypersim_vitb.pth
 
-For example:
-```bash
-python run.py --encoder vitl --img-path assets/examples --outdir depth_vis
+# 室内 ViT-L
+wget https://huggingface.co/spaces/LiheYoung/Depth-Anything-V2/resolve/main/checkpoints/depth_anything_v2_metric_hypersim_vitl.pth
+
+# 室外 ViT-B
+wget https://huggingface.co/spaces/LiheYoung/Depth-Anything-V2/resolve/main/checkpoints/depth_anything_v2_metric_vkitti_vitb.pth
+
+# YOLOv8n
+wget https://github.com/ultralytics/assets/releases/download/v8.2.0/yolov8n.pt
 ```
 
-### Running script on *videos*
+
+### Gradio 交互 Demo
 
 ```bash
-python run_video.py \
-  --encoder <vits | vitb | vitl | vitg> \
-  --video-path assets/examples_video --outdir video_depth_vis \
-  [--input-size <size>] [--pred-only] [--grayscale]
+python obstacle_demo.py
+# 访问 http://localhost:7861
 ```
 
-***Our larger model has better temporal consistency on videos.***
-
-### Gradio demo
-
-To use our gradio demo locally:
+### 命令行图片测试
 
 ```bash
-python app.py
+# 室外场景（默认 ViT-B）
+python obstacle_detection.py --source assets/examples/demo01.jpg \
+  --weights checkpoints/depth_anything_v2_metric_vkitti_vitb.pth --save
+
+# 室内场景
+python obstacle_detection.py --source <室内图片> \
+  --weights checkpoints/depth_anything_v2_metric_hypersim_vitb.pth --save
+
+# 指定 Depth Encoder（vits/vitb/vitl）
+python obstacle_detection.py --source 0 --encoder vitl \
+  --weights checkpoints/depth_anything_v2_metric_hypersim_vitl.pth
+
+# 指定 YOLO 模型大小（n/s/m/l/x）
+python obstacle_detection.py --source 0 --yolo-size s
 ```
 
-You can also try our [online demo](https://huggingface.co/spaces/Depth-Anything/Depth-Anything-V2).
+### 实时摄像头
 
-***Note: Compared to V1, we have made a minor modification to the DINOv2-DPT architecture (originating from this [issue](https://github.com/LiheYoung/Depth-Anything/issues/81)).*** In V1, we *unintentionally* used features from the last four layers of DINOv2 for decoding. In V2, we use [intermediate features](https://github.com/DepthAnything/Depth-Anything-V2/blob/2cbc36a8ce2cec41d38ee51153f112e87c8e42d8/depth_anything_v2/dpt.py#L164-L169) instead. Although this modification did not improve details or accuracy, we decided to follow this common practice.
+```bash
+# 默认配置
+python obstacle_detection.py --source 0
 
-
-## Fine-tuned to Metric Depth Estimation
-
-Please refer to [metric depth estimation](./metric_depth).
-
-
-## DA-2K Evaluation Benchmark
-
-Please refer to [DA-2K benchmark](./DA-2K.md).
-
-
-## Community Support
-
-**We sincerely appreciate all the community support for our Depth Anything series. Thank you a lot!**
-
-- Apple Core ML:
-    - https://developer.apple.com/machine-learning/models
-    - https://huggingface.co/apple/coreml-depth-anything-v2-small
-    - https://huggingface.co/apple/coreml-depth-anything-small
-- Transformers:
-    - https://huggingface.co/docs/transformers/main/en/model_doc/depth_anything_v2
-    - https://huggingface.co/docs/transformers/main/en/model_doc/depth_anything
-- TensorRT:
-    - https://github.com/spacewalk01/depth-anything-tensorrt
-    - https://github.com/zhujiajian98/Depth-Anythingv2-TensorRT-python
-- ONNX: https://github.com/fabio-sim/Depth-Anything-ONNX
-- ComfyUI: https://github.com/kijai/ComfyUI-DepthAnythingV2
-- Transformers.js (real-time depth in web): https://huggingface.co/spaces/Xenova/webgpu-realtime-depth-estimation
-- Android:
-  - https://github.com/shubham0204/Depth-Anything-Android
-  - https://github.com/FeiGeChuanShu/ncnn-android-depth_anything
-
-
-## Acknowledgement
-
-We are sincerely grateful to the awesome Hugging Face team ([@Pedro Cuenca](https://huggingface.co/pcuenq), [@Niels Rogge](https://huggingface.co/nielsr), [@Merve Noyan](https://huggingface.co/merve), [@Amy Roberts](https://huggingface.co/amyeroberts), et al.) for their huge efforts in supporting our models in Transformers and Apple Core ML.
-
-We also thank the [DINOv2](https://github.com/facebookresearch/dinov2) team for contributing such impressive models to our community.
-
-
-## LICENSE
-
-Depth-Anything-V2-Small model is under the Apache-2.0 license. Depth-Anything-V2-Base/Large/Giant models are under the CC-BY-NC-4.0 license.
-
-
-## Citation
-
-If you find this project useful, please consider citing:
-
-```bibtex
-@article{depth_anything_v2,
-  title={Depth Anything V2},
-  author={Yang, Lihe and Kang, Bingyi and Huang, Zilong and Zhao, Zhen and Xu, Xiaogang and Feng, Jiashi and Zhao, Hengshuang},
-  journal={arXiv:2406.09414},
-  year={2024}
-}
-
-@inproceedings{depth_anything_v1,
-  title={Depth Anything: Unleashing the Power of Large-Scale Unlabeled Data}, 
-  author={Yang, Lihe and Kang, Bingyi and Huang, Zilong and Xu, Xiaogang and Feng, Jiashi and Zhao, Hengshuang},
-  booktitle={CVPR},
-  year={2024}
-}
+# YOLO-S + 目标跟踪 + 显示 FPS
+python obstacle_detection.py --source 0 --yolo-size s --track --show-fps
 ```
+
+### 视频处理
+
+```bash
+python obstacle_detection.py --source video.mp4 --save
+```
+
+### BEV 鸟瞰图测试
+
+```bash
+# 三联视图：检测 / 深度图 / BEV
+python test_bev.py --source assets/examples/demo01.jpg \
+  --weights checkpoints/depth_anything_v2_metric_vkitti_vitb.pth --save
+```
+
+---
+
+## NYUv2 定量评测
+
+```bash
+# ViT-B (快速)
+python evaluate_nyu.py --data D:\datasets\nyu_depth_v2_labeled.mat
+
+# ViT-L (高精度)
+python evaluate_nyu.py --data D:\datasets\nyu_depth_v2_labeled.mat --weights checkpoints/depth_anything_v2_metric_hypersim_vitl.pth
+
+# ViT-L + 降分辨率优化 (FPS↑ 推荐)
+python evaluate_nyu.py --data D:\datasets\nyu_depth_v2_labeled.mat --weights checkpoints/depth_anything_v2_metric_hypersim_vitl.pth --size 384
+```
+
+### 评测结果 (NYUv2 Eigen Split)
+
+| 指标 | ViT-B | ViT-L | ViT-L@384 | 论文官方 |
+|------|-------|-------|-----------|---------|
+| AbsRel ↓ | 0.087 ✅ | **0.075** ✅ | **0.080** ✅ | 0.058 |
+| δ<1.25 ↑ | 0.914 | **0.936** | 0.930 | 0.974 |
+| RMSE ↓ | 0.379 | **0.351** | 0.367 | 0.300 |
+| FPS ↑ | 7.7 | 2.8 | **8.1** | 23+ |
+
+> 注：降分辨率优化使 FPS 提升 **~3x**（2.8→8.1），AbsRel 仍达标(<0.08)。
+
+---
+
+## 文件说明
+
+| 文件 | 说明 |
+|------|------|
+| `obstacle_detection.py` | 命令行版障碍物检测（支持图片/视频/摄像头、目标跟踪、多 Encoder/YOLO 尺寸） |
+| `obstacle_demo.py` | Gradio 交互 Demo |
+| `evaluate_nyu.py` | NYUv2 定量评测脚本 |
+| `bev_utils.py` | BEV 鸟瞰图生成工具（坐标转换、3D 框绘制） |
+| `test_bev.py` | BEV 可视化测试脚本（三联视图：检测/深度/BEV） |
+| `app.py` | Depth Anything V2 官方 Demo（仅深度估计） |
+
+---
+
+## 风险分级策略
+
+| 距离范围 | 风险等级 | 颜色 | 说明 |
+|---------|---------|------|------|
+| < 1.0m | 🔴 危险 | 红色 | 需要立即避让 |
+| 1.0 ~ 2.5m | 🟡 注意 | 橙色 | 需要关注 |
+| > 2.5m | 🟢 安全 | 绿色 | 正常通行 |
+
+---
+
+## 模型配置
+
+### Depth Anything V2 Encoder
+
+| Encoder | 参数量 | Features | Out Channels | 推荐场景 |
+|---------|--------|----------|--------------|----------|
+| vits | ~24M | 64 | [48, 96, 192, 384] | 边缘/实时 |
+| vitb | ~97M | 128 | [96, 192, 384, 768] | 平衡 |
+| vitl | ~335M | 256 | [256, 512, 1024, 1024] | 高精度 |
+
+### YOLOv8 模型大小
+
+| 型号 | 参数量 | 速度 | 精度 | 推荐场景 |
+|------|--------|------|------|----------|
+| n (nano) | 3.2M | 最快 | 较低 | 实时/边缘 |
+| s (small) | 11.2M | 快 | 中等 | 平衡 |
+| m (medium) | 25.9M | 中 | 较高 | 高精度 |
+| l (large) | 43.7M | 慢 | 高 | 最高精度 |
+| x (xlarge) | 68.2M | 最慢 | 最高 | 离线分析 |
+
+---
+
+## 项目结构
+
+```
+Depth-Anything-V2/
+├── checkpoints/                    # 模型权重
+│   ├── depth_anything_v2_metric_hypersim_vitb.pth
+│   ├── depth_anything_v2_metric_hypersim_vitl.pth
+│   └── depth_anything_v2_metric_vkitti_vitb.pth
+├── metric_depth/                   # Metric Depth 估计模块
+│   └── depth_anything_v2/
+├── assets/examples/                # 示例图片
+├── obstacle_detection.py           # 核心融合模块
+├── obstacle_demo.py                # Gradio Demo
+├── evaluate_nyu.py                  # 评测脚本
+└── yolov8n.pt                      # YOLO 权重
+```
+
+---
+
+## 参考链接
+
+- [Depth Anything V2 官方论文](https://arxiv.org/abs/2406.09414)
+- [GitHub 仓库](https://github.com/DepthAnything/Depth-Anything-V2)
+- [NYUv2 数据集](http://horatio.cs.nyu.edu/mit/silberman/nyu_depth_v2/)
+
+---
+
+## 相关项目推荐
+
+以下是与本项目类似的优秀开源项目，可作为进一步学习和参考：
+
+### 1. Depth and Distance Measure
+
+**GitHub**: [zubi9/depth_and_distance_measure](https://github.com/zubi9/depth_and_distance_measure)
+
+**项目概要**：结合 YOLOv8 与 Depth Anything V2 的实时深度估计与距离测量项目。支持摄像头实时推理、图像批量处理、视频分析。采用与本项目相同的架构方案（YOLO 检测 + 单目深度估计融合），功能高度相似，适合作为对比参考。
+
+---
+
+### 2. Scene Distance Estimation Using Monocular Depth Estimation
+
+**GitHub**: [LanzDeGuzman/Scene-Distance-Estimation-Using-Monocular-Depth-Estimation](https://github.com/LanzDeGuzman/Scene-Distance-Estimation-Using-Monocular-Depth-Estimation)
+
+**项目概要**：基于 MiDaS 单目深度估计与 YOLO 目标检测的距离估算研究项目。相比本项目，该工作额外引入了**物理光学模型**（薄透镜方程）来将归一化深度值转换为实际物理距离，适用于自动驾驶场景的障碍物检测与避让。
+
+---
+
+### 3. YOLOx3D
+
+**GitHub**: [baptdes/YOLOx3D](https://github.com/baptdes/YOLOx3D)
+
+**项目概要**：将 YOLOv11 与 Depth Anything V2 融合，实现**3D 目标检测**的实验性项目。通过深度图与 2D 检测框融合，估计物体的 3D 位置、方向和尺寸。进阶版方案，适合希望进一步深入 3D 感知的开发者。
+
+---
+
+### 4. Real-Time Object Detection with Depth Estimation on Mobile Devices
+
+**GitHub**: [Morris88826/yolo-depth-estimation](https://github.com/Morris88826/yolo-depth-estimation)
+
+**项目概要**：在移动设备（iOS）上部署的实时目标检测与深度估计项目。使用 YOLOv3-Tiny + CoreML 实现移动端推理，适合研究边缘端部署优化。
+
+---
+
+### 5. Depth Anything 官方仓库
+
+**GitHub**: [DepthAnything/Depth-Anything-V2](https://github.com/DepthAnything/Depth-Anything-V2)
+
+**项目概要**：NeurIPS 2024 官方源码仓库，包含完整的 Depth Anything V1/V2 论文、预训练模型、评测基准 DA-2K。是本项目的核心依赖和理论来源。
+
+---
+
+### 6. 负障碍物检测（YOLOv8 + 深度融合）
+
+**论文**: [Springer - Negative obstacle detection and avoidance using YOLOv8 and depth profile analysis](https://link.springer.com/article/10.1007/s42452-026-08326-5)
+
+**项目概要**：利用 YOLOv8 结合深度传感器进行负障碍物（凹坑、沟渠等）检测与避让的研究工作。与本项目思路相近但侧重于地面负障碍检测，适合农业/矿区等特殊场景应用。
+
+---
+
+## 项目对比
+
+| 项目 | 深度估计 | 目标检测 | 距离估算 | 目标跟踪 | 实时性 | 特色 |
+|------|---------|---------|---------|---------|--------|------|
+| **本项目** | Depth Anything V2 | YOLOv8 | bbox中心点深度 | ✅ | ✅ | 室内/室外切换、Gradio Demo、目标跟踪 |
+| Depth_and_Distance | Depth Anything V2 | YOLOv8 | bbox中心点深度 | ❌ | ✅ | 摄像头实时推理 |
+| Scene_Distance | MiDaS | YOLO | 物理光学模型 | ❌ | ⚠️ | 实际物理距离转换 |
+| YOLOx3D | Depth Anything V2 | YOLOv11 | 3D边界框 | ❌ | ⚠️ | 3D位姿估计 |
+| Mobile_YOLO | YOLOv3-Tiny | 自定义 | 单目深度 | ❌ | ✅ | iOS移动端部署 |
+| 负障碍检测 | 深度相机+LiDAR | YOLOv8 | 深度融合 | ❌ | ✅ | 负障碍物特殊场景 |
